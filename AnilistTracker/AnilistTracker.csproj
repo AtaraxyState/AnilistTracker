@@ -15,6 +15,9 @@
       <PackageReference Include="Jellyfin.Model" Version="10.11.3">
           <ExcludeAssets>runtime</ExcludeAssets>
       </PackageReference>
+      <PackageReference Include="Microsoft.AspNetCore.Mvc.Core" Version="2.2.5">
+          <ExcludeAssets>runtime</ExcludeAssets>
+      </PackageReference>
   </ItemGroup>
 
   <ItemGroup>

@@ -76,4 +76,10 @@ public class AniListUserMapping
     /// Gets or sets a value indicating whether this mapping is active.
     /// </summary>
     public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to automatically set the anime status to "WATCHING" when watching non-final episodes.
+    /// If enabled, watching episode 1 will change status from "PLANNING" to "WATCHING", and watching the last episode will set it to "COMPLETED".
+    /// </summary>
+    public bool AutoUpdateStatus { get; set; } = true;
 }

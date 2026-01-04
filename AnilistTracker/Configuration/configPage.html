@@ -34,21 +34,20 @@
                         <div class="fieldDescription">Keep this secret! Get this from your AniList API Client settings</div>
                     </div>
 
-                    <h3>User Mappings</h3>
-                    <div class="detailSection">
-                        <div class="fieldDescription">
-                            User-specific AniList access tokens will be stored here after OAuth authorization.<br>
-                            <strong>Coming Soon:</strong> OAuth flow to link Jellyfin users with their AniList accounts.
-                        </div>
-                        <div id="UserMappingsList" style="margin-top: 20px;">
-                            <!-- User mappings will be displayed here -->
-                        </div>
-                    </div>
-
                     <div style="margin-top: 20px;">
                         <button is="emby-button" type="submit" class="raised button-submit block emby-button">
-                            <span>Save Configuration</span>
+                            <span>Save API Configuration</span>
                         </button>
+                    </div>
+
+                    <h3 style="margin-top: 30px;">User Account Linking</h3>
+                    <div class="detailSection">
+                        <div class="fieldDescription" style="margin-bottom: 20px;">
+                            Link Jellyfin users to their AniList accounts. Each user needs to authorize access to their AniList account.
+                        </div>
+                        <div id="UserLinkingTable" style="margin-top: 20px;">
+                            <!-- User linking table will be displayed here -->
+                        </div>
                     </div>
                 </form>
             </div>
@@ -58,41 +57,185 @@
                 pluginUniqueId: 'c19ac2b2-7cce-4411-8e3f-780e5f4c5fab'
             };
 
-            function displayUserMappings(mappings) {
-                var container = document.querySelector('#UserMappingsList');
-                if (!mappings || mappings.length === 0) {
-                    container.innerHTML = '<p style="color: #999;">No users linked yet.</p>';
+            function displayUserLinkingTable(allUsers, mappings) {
+                var container = document.querySelector('#UserLinkingTable');
+                
+                if (!allUsers || allUsers.length === 0) {
+                    container.innerHTML = '<p style="color: #999;">No users found.</p>';
                     return;
                 }
 
+                // Create a map of user ID to mapping for quick lookup
+                var mappingMap = {};
+                if (mappings) {
+                    mappings.forEach(function(mapping) {
+                        mappingMap[mapping.JellyfinUserId] = mapping;
+                    });
+                }
+
                 var html = '<table style="width: 100%; border-collapse: collapse;">';
-                html += '<thead><tr style="border-bottom: 2px solid #333;"><th style="text-align: left; padding: 8px;">Jellyfin User</th><th style="text-align: left; padding: 8px;">AniList User</th><th style="text-align: left; padding: 8px;">Status</th></tr></thead>';
-                html += '<tbody>';
+                html += '<thead><tr style="border-bottom: 2px solid #333;">';
+                html += '<th style="text-align: left; padding: 8px;">Jellyfin User</th>';
+                html += '<th style="text-align: left; padding: 8px;">AniList Account</th>';
+                html += '<th style="text-align: left; padding: 8px;">Status</th>';
+                html += '<th style="text-align: left; padding: 8px;">Settings</th>';
+                html += '<th style="text-align: center; padding: 8px;">Actions</th>';
+                html += '</tr></thead><tbody>';
                 
-                mappings.forEach(function(mapping) {
-                    var status = mapping.IsActive ? '✓ Active' : '✗ Inactive';
-                    var statusColor = mapping.IsActive ? 'green' : 'red';
-                    var anilistUser = mapping.AniListUsername || 'Not linked';
+                allUsers.forEach(function(user) {
+                    var mapping = mappingMap[user.Id];
+                    var isLinked = mapping && mapping.AniListUsername;
+                    var anilistUser = isLinked ? mapping.AniListUsername : '<span style="color: #999;">Not linked</span>';
+                    var status = isLinked 
+                        ? '<span style="color: green;">✓ Linked</span>' 
+                        : '<span style="color: #999;">Not linked</span>';
                     
                     html += '<tr style="border-bottom: 1px solid #444;">';
-                    html += '<td style="padding: 8px;">' + mapping.JellyfinUsername + '</td>';
+                    html += '<td style="padding: 8px;">' + user.Name + '</td>';
                     html += '<td style="padding: 8px;">' + anilistUser + '</td>';
-                    html += '<td style="padding: 8px; color: ' + statusColor + ';">' + status + '</td>';
-                    html += '</tr>';
+                    html += '<td style="padding: 8px;">' + status + '</td>';
+                    html += '<td style="padding: 8px;">';
+                    
+                    if (isLinked) {
+                        var autoUpdateChecked = mapping.AutoUpdateStatus !== false ? 'checked' : '';
+                        html += '<label style="display: flex; align-items: center; cursor: pointer;" title="Sync Jellyfin watch status to AniList (Played → Completed)">';
+                        html += '<input type="checkbox" class="auto-status-toggle" data-userid="' + user.Id + '" ' + autoUpdateChecked + ' style="margin-right: 8px;">';
+                        html += '<span style="font-size: 0.9em;">Sync watch status</span>';
+                        html += '</label>';
+                    } else {
+                        html += '<span style="color: #666; font-size: 0.9em;">—</span>';
+                    }
+                    
+                    html += '</td>';
+                    html += '<td style="padding: 8px; text-align: center;">';
+                    
+                    if (isLinked) {
+                        html += '<button type="button" class="emby-button emby-button-flat" onclick="unlinkUser(\'' + user.Id + '\')" style="color: #f44336;">Unlink</button>';
+                    } else {
+                        html += '<button type="button" class="emby-button raised" onclick="linkUserAccount(\'' + user.Id + '\')" style="background: #02a9ff; color: white;">Link Account</button>';
+                    }
+                    
+                    html += '</td></tr>';
                 });
                 
                 html += '</tbody></table>';
                 container.innerHTML = html;
+                
+                // Add event listeners to the toggles
+                container.querySelectorAll('.auto-status-toggle').forEach(function(checkbox) {
+                    checkbox.addEventListener('change', function() {
+                        var userId = this.getAttribute('data-userid');
+                        var isChecked = this.checked;
+                        updateUserAutoStatusSetting(userId, isChecked);
+                    });
+                });
+            }
+            
+            function updateUserAutoStatusSetting(userId, autoUpdateStatus) {
+                Dashboard.showLoadingMsg();
+                
+                ApiClient.getPluginConfiguration(AniListTrackerConfig.pluginUniqueId).then(function(config) {
+                    var mapping = config.UserMappings.find(function(m) { return m.JellyfinUserId === userId; });
+                    
+                    if (mapping) {
+                        mapping.AutoUpdateStatus = autoUpdateStatus;
+                        
+                        ApiClient.updatePluginConfiguration(AniListTrackerConfig.pluginUniqueId, config).then(function(result) {
+                            Dashboard.hideLoadingMsg();
+                            Dashboard.alert('Setting saved successfully');
+                        }).catch(function(err) {
+                            Dashboard.hideLoadingMsg();
+                            Dashboard.alert('Failed to save setting: ' + err);
+                        });
+                    } else {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert('User mapping not found');
+                    }
+                });
+            }
+
+            function linkUserAccount(userId) {
+                if (!userId) {
+                    Dashboard.alert('Invalid user ID');
+                    return;
+                }
+
+                // Open OAuth flow in popup for specific user
+                var width = 600;
+                var height = 700;
+                var left = (screen.width / 2) - (width / 2);
+                var top = (screen.height / 2) - (height / 2);
+                
+                var authUrl = ApiClient.getUrl('AnilistTracker/oauth/authorize?jellyfinUserId=' + userId);
+                
+                console.log('Opening OAuth popup for user ID:', userId, 'URL:', authUrl);
+                
+                var popup = window.open(
+                    authUrl,
+                    'AniListAuth',
+                    'width=' + width + ',height=' + height + ',top=' + top + ',left=' + left + ',scrollbars=yes,resizable=yes'
+                );
+
+                if (!popup) {
+                    Dashboard.alert('Popup was blocked. Please allow popups for this site and try again.');
+                    return;
+                }
+
+                // Poll for popup close
+                var pollTimer = setInterval(function() {
+                    if (popup.closed) {
+                        clearInterval(pollTimer);
+                        // Reload configuration to show updated mappings
+                        Dashboard.showLoadingMsg();
+                        setTimeout(function() {
+                            location.reload();
+                        }, 500);
+                    }
+                }, 500);
+            }
+
+            function unlinkUser(userId) {
+                Dashboard.confirm('Are you sure you want to unlink this user from their AniList account?', 'Confirm Unlink', function(confirmed) {
+                    if (!confirmed) return;
+
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(AniListTrackerConfig.pluginUniqueId).then(function (config) {
+                        // Remove the mapping
+                        config.UserMappings = config.UserMappings.filter(function(m) {
+                            return m.JellyfinUserId !== userId;
+                        });
+
+                        ApiClient.updatePluginConfiguration(AniListTrackerConfig.pluginUniqueId, config).then(function (result) {
+                            Dashboard.hideLoadingMsg();
+                            location.reload();
+                        }).catch(function(error) {
+                            Dashboard.hideLoadingMsg();
+                            Dashboard.alert('Error unlinking user: ' + error);
+                        });
+                    });
+                });
             }
 
             document.querySelector('#AniListTrackerConfigPage')
                 .addEventListener('pageshow', function() {
                     Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(AniListTrackerConfig.pluginUniqueId).then(function (config) {
+                    
+                    // Load both configuration and all users
+                    Promise.all([
+                        ApiClient.getPluginConfiguration(AniListTrackerConfig.pluginUniqueId),
+                        ApiClient.getUsers()
+                    ]).then(function(results) {
+                        var config = results[0];
+                        var allUsers = results[1];
+                        
                         document.querySelector('#AniListClientId').value = config.AniListClientId || '';
                         document.querySelector('#AniListClientSecret').value = config.AniListClientSecret || '';
-                        displayUserMappings(config.UserMappings);
+                        displayUserLinkingTable(allUsers, config.UserMappings);
                         Dashboard.hideLoadingMsg();
+                    }).catch(function(error) {
+                        Dashboard.hideLoadingMsg();
+                        console.error('Error loading configuration:', error);
+                        Dashboard.alert('Error loading configuration');
                     });
                 });
 
