@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>AniList Tracker Configuration</title>
+</head>
+<body>
+    <div id="AniListTrackerConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="AniListTrackerConfigForm">
+                    <h2>AniList API Configuration</h2>
+                    <div class="detailSection">
+                        <div class="fieldDescription">
+                            <strong>Setup Instructions:</strong><br>
+                            1. Go to <a href="https://anilist.co/settings/developer" target="_blank">https://anilist.co/settings/developer</a><br>
+                            2. Create a new API Client<br>
+                            3. Copy the Client ID and Client Secret below<br>
+                            4. Set the Redirect URI to: <code>http://YOUR_JELLYFIN_URL/web/configurationpage?name=AnilistTrackerConfig</code><br>
+                            <br>
+                            <strong>Note:</strong> Users will need to authorize their AniList accounts individually. OAuth implementation coming soon!
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="AniListClientId">AniList Client ID</label>
+                        <input id="AniListClientId" name="AniListClientId" type="text" is="emby-input" />
+                        <div class="fieldDescription">Get this from your AniList API Client settings</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="AniListClientSecret">AniList Client Secret</label>
+                        <input id="AniListClientSecret" name="AniListClientSecret" type="password" is="emby-input" />
+                        <div class="fieldDescription">Keep this secret! Get this from your AniList API Client settings</div>
+                    </div>
+
+                    <h3>User Mappings</h3>
+                    <div class="detailSection">
+                        <div class="fieldDescription">
+                            User-specific AniList access tokens will be stored here after OAuth authorization.<br>
+                            <strong>Coming Soon:</strong> OAuth flow to link Jellyfin users with their AniList accounts.
+                        </div>
+                        <div id="UserMappingsList" style="margin-top: 20px;">
+                            <!-- User mappings will be displayed here -->
+                        </div>
+                    </div>
+
+                    <div style="margin-top: 20px;">
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save Configuration</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            var AniListTrackerConfig = {
+                pluginUniqueId: 'c19ac2b2-7cce-4411-8e3f-780e5f4c5fab'
+            };
+
+            function displayUserMappings(mappings) {
+                var container = document.querySelector('#UserMappingsList');
+                if (!mappings || mappings.length === 0) {
+                    container.innerHTML = '<p style="color: #999;">No users linked yet.</p>';
+                    return;
+                }
+
+                var html = '<table style="width: 100%; border-collapse: collapse;">';
+                html += '<thead><tr style="border-bottom: 2px solid #333;"><th style="text-align: left; padding: 8px;">Jellyfin User</th><th style="text-align: left; padding: 8px;">AniList User</th><th style="text-align: left; padding: 8px;">Status</th></tr></thead>';
+                html += '<tbody>';
+                
+                mappings.forEach(function(mapping) {
+                    var status = mapping.IsActive ? '✓ Active' : '✗ Inactive';
+                    var statusColor = mapping.IsActive ? 'green' : 'red';
+                    var anilistUser = mapping.AniListUsername || 'Not linked';
+                    
+                    html += '<tr style="border-bottom: 1px solid #444;">';
+                    html += '<td style="padding: 8px;">' + mapping.JellyfinUsername + '</td>';
+                    html += '<td style="padding: 8px;">' + anilistUser + '</td>';
+                    html += '<td style="padding: 8px; color: ' + statusColor + ';">' + status + '</td>';
+                    html += '</tr>';
+                });
+                
+                html += '</tbody></table>';
+                container.innerHTML = html;
+            }
+
+            document.querySelector('#AniListTrackerConfigPage')
+                .addEventListener('pageshow', function() {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(AniListTrackerConfig.pluginUniqueId).then(function (config) {
+                        document.querySelector('#AniListClientId').value = config.AniListClientId || '';
+                        document.querySelector('#AniListClientSecret').value = config.AniListClientSecret || '';
+                        displayUserMappings(config.UserMappings);
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+            document.querySelector('#AniListTrackerConfigForm')
+                .addEventListener('submit', function(e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    
+                    ApiClient.getPluginConfiguration(AniListTrackerConfig.pluginUniqueId).then(function (config) {
+                        config.AniListClientId = document.querySelector('#AniListClientId').value;
+                        config.AniListClientSecret = document.querySelector('#AniListClientSecret').value;
+                        
+                        ApiClient.updatePluginConfiguration(AniListTrackerConfig.pluginUniqueId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                        });
+                    });
+
+                    return false;
+                });
+        </script>
+    </div>
+</body>
+</html>

@@ -1,0 +1,7 @@
+    using MediaBrowser.Model.Plugins;
+    
+    namespace AnilistTracker.Configuration;
+    class PluginConfigurationPage : IPluginConfigurationPage 
+    {
+        
+    }
